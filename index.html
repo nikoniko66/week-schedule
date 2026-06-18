@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>週間スケジュール</title>
+  <style>
+    :root {
+      --navy: #1a2f4a;
+      --blue: #2563eb;
+      --blue-light: #eff6ff;
+      --border: #d1d9e6;
+      --time-w: 60px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      background: #eef2f7;
+      color: #1e2c3d;
+    }
+
+    .app { max-width: 1380px; margin: 0 auto; padding: 20px 16px; }
+
+    /* ===== TOPBAR ===== */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; gap: 12px; flex-wrap: wrap;
+    }
+    .title { font-size: 1.35rem; font-weight: 800; color: var(--navy); white-space: nowrap; }
+    .controls { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      border-radius: 6px; padding: 7px 14px; font-size: 0.875rem; font-weight: 600;
+      cursor: pointer; border: 1.5px solid var(--border); background: white; color: #374151;
+      transition: background 0.12s;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .btn-arrow { padding: 7px 12px; font-size: 1rem; }
+    .btn-today { color: var(--blue); border-color: var(--blue); }
+    .btn-today:hover { background: var(--blue-light); }
+    .btn-navy { background: var(--navy); color: white; border-color: var(--navy); }
+    .btn-navy:hover { background: #2a4165; }
+    .btn-sm { font-size: 0.8rem; color: #94a3b8; }
+    .btn-sm:hover { color: #ef4444; border-color: #ef4444; background: #fff5f5; }
+    .week-label { font-size: 0.9rem; font-weight: 700; color: #374151; min-width: 190px; text-align: center; }
+
+    /* ===== CALENDAR SHELL ===== */
+    .cal-wrap { background: white; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.09); overflow: hidden; }
+
+    /* Scrollable body — header stays sticky inside */
+    .cal-scroll { overflow: auto; max-height: calc(100vh - 120px); }
+    .cal-inner  { display: flex; flex-direction: column; min-width: 560px; }
+
+    /* ===== HEADER ===== */
+    .cal-header {
+      display: flex; position: sticky; top: 0; z-index: 30;
+      background: var(--navy); border-bottom: 2px solid rgba(255,255,255,0.1);
+    }
+    .th-time { width: var(--time-w); flex-shrink: 0; }
+    .th-day {
+      flex: 1; text-align: center; padding: 10px 4px;
+      color: white; border-left: 1px solid rgba(255,255,255,0.08);
+    }
+    .th-day.c-today { background: #1d4ed8; }
+    .th-day.c-sat   { background: #1e4a8c; }
+    .th-day.c-sun   { background: #7b2d5e; }
+    .day-name { font-size: 1rem; font-weight: 700; }
+    .day-date { font-size: 0.72rem; opacity: 0.78; margin-top: 3px; }
+    .today-badge {
+      display: inline-block; background: white; color: #1d4ed8;
+      font-size: 0.58rem; font-weight: 800; padding: 1px 5px;
+      border-radius: 99px; margin-top: 3px; letter-spacing: 0.05em;
+    }
+
+    /* ===== BODY ===== */
+    .cal-body { display: flex; }
+
+    /* Time column */
+    .time-col {
+      width: var(--time-w); flex-shrink: 0;
+      position: sticky; left: 0; z-index: 20;
+      background: #f5f7fb; border-right: 1px solid var(--border);
+    }
+    .time-slot {
+      position: relative; border-bottom: 1px solid var(--border);
+      display: flex; align-items: flex-start; justify-content: center;
+      padding-top: 5px;
+      font-size: 0.7rem; font-weight: 600; color: #8898aa;
+      user-select: none;
+    }
+    .time-slot:last-child { border-bottom: none; }
+
+    /* Row resize handle */
+    .row-handle {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 9px;
+      cursor: ns-resize; z-index: 2;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .row-handle::after {
+      content: ''; display: block; width: 20px; height: 2px;
+      background: #b0bdd0; border-radius: 1px; opacity: 0; transition: opacity 0.15s;
+    }
+    .time-slot:hover .row-handle::after { opacity: 0.7; }
+    .row-handle:hover::after { opacity: 1; background: var(--blue); }
+
+    /* Days area */
+    .days-area { display: flex; flex: 1; }
+
+    /* Day column */
+    .day-col {
+      flex: 1; position: relative; min-width: 0;
+      border-left: 1px solid var(--border);
+      cursor: crosshair;
+    }
+    .day-col.c-today { background: #f4f8ff; }
+    .day-col.c-sat   { background: #f0f5ff; }
+    .day-col.c-sun   { background: #fff0f7; }
+
+    /* Grid lines */
+    .g-line {
+      position: absolute; left: 0; right: 0;
+      border-top: 1px solid var(--border); pointer-events: none; z-index: 0;
+    }
+    .g-line.half { border-top-style: dashed; border-top-color: #e4e9f2; }
+
+    /* Ghost (drag preview) */
+    .ghost-evt {
+      position: absolute; left: 3px; right: 3px;
+      background: rgba(37,99,235,0.12); border: 2px solid var(--blue);
+      border-radius: 4px; pointer-events: none; z-index: 5;
+      font-size: 0.72rem; color: var(--blue); font-weight: 700;
+      padding: 3px 5px;
+    }
+
+    /* Event block */
+    .cal-evt {
+      position: absolute; left: 3px; right: 3px;
+      border-radius: 5px; padding: 3px 20px 14px 8px;
+      z-index: 3; overflow: hidden;
+      border-left: 3px solid;
+      display: flex; flex-direction: column; gap: 1px;
+    }
+    .evt-time {
+      font-size: 0.62rem; font-weight: 700; opacity: 0.85;
+      white-space: nowrap; line-height: 1; flex-shrink: 0;
+    }
+    .evt-title {
+      font-size: 0.78rem; font-weight: 600; flex: 1;
+      outline: none; word-break: break-word; line-height: 1.35;
+      cursor: text; min-height: 1em; white-space: pre-wrap;
+    }
+    .evt-title:empty::before { content: attr(data-ph); opacity: 0.45; }
+
+    /* Delete button */
+    .evt-del {
+      position: absolute; top: 3px; right: 4px;
+      width: 15px; height: 15px; border-radius: 50%;
+      background: rgba(0,0,0,0.15); border: none; cursor: pointer;
+      font-size: 0.65rem; line-height: 15px; text-align: center;
+      color: inherit; display: none; padding: 0;
+    }
+    .cal-evt:hover .evt-del { display: block; }
+    .evt-del:hover { background: rgba(220,38,38,0.3); }
+
+    /* Bottom resize */
+    .evt-resize {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 10px;
+      cursor: s-resize; z-index: 1;
+    }
+    .evt-resize::after {
+      content: ''; display: block; position: absolute;
+      bottom: 3px; left: 50%; transform: translateX(-50%);
+      width: 18px; height: 2px; border-radius: 1px;
+      background: currentColor; opacity: 0.25;
+    }
+    .evt-resize:hover::after { opacity: 0.6; }
+
+    /* Drag capture layer */
+    .drag-layer { position: absolute; inset: 0; z-index: 1; }
+
+    /* Body/cursor during drag */
+    body.dragging { cursor: ns-resize !important; user-select: none !important; }
+    body.dragging * { cursor: ns-resize !important; }
+
+    /* Footer */
+    .footer { margin-top: 10px; font-size: 0.74rem; color: #94a3b8; text-align: right; }
+
+    /* ===== PRINT ===== */
+    @media print {
+      body { background: white; }
+      .app { padding: 0; max-width: 100%; }
+      .controls, .btn-navy, .btn-sm, .footer { display: none !important; }
+      .topbar { justify-content: center; margin-bottom: 6px; }
+      .cal-wrap { box-shadow: none; border-radius: 0; }
+      .cal-scroll { max-height: none; overflow: visible; }
+      .row-handle, .evt-del, .evt-resize, .drag-layer { display: none !important; }
+      .cal-evt { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      @page { size: A4 landscape; margin: 8mm 6mm; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="title">週間スケジュール</div>
+    <div class="controls">
+      <button class="btn btn-arrow" id="prevWeek">&#8249;</button>
+      <button class="btn btn-today" id="goToday">今週</button>
+      <div class="week-label" id="weekLabel"></div>
+      <button class="btn btn-arrow" id="nextWeek">&#8250;</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-sm" id="resetH">行の高さをリセット</button>
+      <button class="btn btn-navy" onclick="window.print()">PDF で保存</button>
+    </div>
+  </div>
+
+  <div class="cal-wrap">
+    <div class="cal-scroll">
+      <div class="cal-inner">
+        <div class="cal-header" id="calHeader"></div>
+        <div class="cal-body">
+          <div class="time-col" id="timeCol"></div>
+          <div class="days-area" id="daysArea"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    ドラッグで予定を作成 &nbsp;|&nbsp; 下端ドラッグで時間変更 &nbsp;|&nbsp; 左端ドラッグで行の高さ変更
+  </div>
+</div>
+
+<script>
+const DAYS    = ['月','火','水','木','金','土','日'];
+const START_H = 6;
+const END_H   = 23;
+const SNAP    = 15;   // 分単位スナップ
+const MIN_DUR = 15;   // 最小イベント時間(分)
+const DEF_H   = 80;   // デフォルト行高さ(px)
+const MIN_H   = 32;
+
+const COLORS = [
+  { bg:'#dbeafe', bd:'#3b82f6', tx:'#1e40af' },
+  { bg:'#dcfce7', bd:'#22c55e', tx:'#166534' },
+  { bg:'#fef3c7', bd:'#f59e0b', tx:'#92400e' },
+  { bg:'#fce7f3', bd:'#ec4899', tx:'#9d174d' },
+  { bg:'#ede9fe', bd:'#8b5cf6', tx:'#5b21b6' },
+  { bg:'#ffedd5', bd:'#f97316', tx:'#9a3412' },
+  { bg:'#cffafe', bd:'#06b6d4', tx:'#155e75' },
+];
+
+let weekOffset = 0;
+
+/* ---------- 日付 ---------- */
+function weekDates(off) {
+  const t   = new Date();
+  const dow = t.getDay();
+  const d0  = new Date(t);
+  d0.setDate(t.getDate() + (dow === 0 ? -6 : 1 - dow) + off * 7);
+  d0.setHours(0,0,0,0);
+  return Array.from({length:7},(_,i)=>{ const d=new Date(d0); d.setDate(d0.getDate()+i); return d; });
+}
+function dateStr(d) { return d.toISOString().split('T')[0]; }
+function isToday(d) { const n=new Date(); return d.toDateString()===n.toDateString(); }
+function fmtD(d)    { return `${d.getMonth()+1}/${d.getDate()}`; }
+function fmtM(m)    { return `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`; }
+
+/* ---------- 行高さ ---------- */
+function rowHKey(h) { return `ws:rh:${h}`; }
+function storedH(h) { return parseInt(localStorage.getItem(rowHKey(h)))||DEF_H; }
+function saveH(h,v) { localStorage.setItem(rowHKey(h), Math.round(v)); }
+function resetAllH(){ for(let h=START_H;h<=END_H;h++) localStorage.removeItem(rowHKey(h)); }
+
+/* 現在のDOM高さ（ドラッグ中はDOMが最新） */
+function curH(h) {
+  const el = document.querySelector(`.time-slot[data-h="${h}"]`);
+  return el ? parseFloat(el.style.height)||DEF_H : storedH(h);
+}
+
+function totalH() {
+  let s=0; for(let h=START_H;h<=END_H;h++) s+=curH(h); return s;
+}
+
+/* ---------- 時間 ↔ ピクセル ---------- */
+function timeToY(min) {
+  let rem = min - START_H*60, y = 0;
+  for(let h=START_H;h<=END_H;h++){
+    const rh=curH(h);
+    if(rem<=0) break;
+    if(rem>=60){ y+=rh; rem-=60; } else { y+=(rem/60)*rh; rem=0; }
+  }
+  return y;
+}
+
+function yToMin(px) {
+  let rem=Math.max(0,px);
+  for(let h=START_H;h<=END_H;h++){
+    const rh=curH(h);
+    if(rem<rh) return snap(h*60+(rem/rh)*60);
+    rem-=rh;
+  }
+  return END_H*60;
+}
+
+function snap(m) { return Math.round(m/SNAP)*SNAP; }
+
+/* ---------- イベントストレージ ---------- */
+function loadEvts()    { try{ return JSON.parse(localStorage.getItem('ws:evts')||'[]'); }catch{ return []; } }
+function saveEvts(arr) { localStorage.setItem('ws:evts', JSON.stringify(arr)); }
+
+/* ---------- ヘッダー描画 ---------- */
+function renderHeader(dates) {
+  const hdr = document.getElementById('calHeader');
+  hdr.innerHTML = '';
+
+  const ph = document.createElement('div');
+  ph.style.cssText = `width:${getComputedStyle(document.documentElement).getPropertyValue('--time-w').trim()};flex-shrink:0`;
+  hdr.appendChild(ph);
+
+  dates.forEach((d,i)=>{
+    const th  = document.createElement('div');
+    const dow = d.getDay();
+    th.className = 'th-day';
+    if(isToday(d))    th.classList.add('c-today');
+    else if(dow===6)  th.classList.add('c-sat');
+    else if(dow===0)  th.classList.add('c-sun');
+
+    th.innerHTML = `<div class="day-name">${DAYS[i]}</div><div class="day-date">${fmtD(d)}</div>`;
+    if(isToday(d)) th.insertAdjacentHTML('beforeend','<div class="today-badge">今日</div>');
+    hdr.appendChild(th);
+  });
+}
+
+/* ---------- 時間列描画 ---------- */
+function renderTimeCol() {
+  const col = document.getElementById('timeCol');
+  col.innerHTML = '';
+  for(let h=START_H;h<=END_H;h++){
+    const slot = document.createElement('div');
+    slot.className   = 'time-slot';
+    slot.dataset.h   = h;
+    slot.style.height= storedH(h)+'px';
+
+    const lbl = document.createElement('span');
+    lbl.textContent  = `${String(h).padStart(2,'0')}:00`;
+    slot.appendChild(lbl);
+
+    const rh = document.createElement('div');
+    rh.className = 'row-handle';
+    slot.appendChild(rh);
+    initRowResize(rh, h);
+
+    col.appendChild(slot);
+  }
+}
+
+/* ---------- 行リサイズ ---------- */
+function initRowResize(handle, hour) {
+  handle.addEventListener('mousedown', e => {
+    e.preventDefault(); e.stopPropagation();
+    const startY = e.clientY;
+    const startV = curH(hour);
+    document.body.classList.add('dragging');
+
+    const onMove = e => {
+      const newV = Math.max(MIN_H, startV + (e.clientY - startY));
+      const slot = document.querySelector(`.time-slot[data-h="${hour}"]`);
+      if(slot) slot.style.height = newV + 'px';
+      refreshGrid();
+      refreshEvtPos();
+    };
+    const onUp = () => {
+      saveH(hour, curH(hour));
+      document.body.classList.remove('dragging');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+}
+
+/* ---------- 日列描画 ---------- */
+function renderDays(dates) {
+  const area = document.getElementById('daysArea');
+  area.innerHTML = '';
+  dates.forEach(d => {
+    const col  = document.createElement('div');
+    const dow  = d.getDay();
+    const ds   = dateStr(d);
+    col.className    = 'day-col';
+    col.dataset.date = ds;
+    col.style.height = totalH() + 'px';
+    if(isToday(d))   col.classList.add('c-today');
+    else if(dow===6) col.classList.add('c-sat');
+    else if(dow===0) col.classList.add('c-sun');
+
+    drawGrid(col);
+
+    const layer = document.createElement('div');
+    layer.className = 'drag-layer';
+    initDragCreate(layer, ds, col);
+    col.appendChild(layer);
+
+    area.appendChild(col);
+  });
+}
+
+function drawGrid(col) {
+  col.querySelectorAll('.g-line').forEach(l=>l.remove());
+  let y=0;
+  for(let h=START_H;h<=END_H;h++){
+    const rh=curH(h);
+    const ln=document.createElement('div');
+    ln.className='g-line'; ln.style.top=y+'px'; col.appendChild(ln);
+    const lh=document.createElement('div');
+    lh.className='g-line half'; lh.style.top=(y+rh/2)+'px'; col.appendChild(lh);
+    y+=rh;
+  }
+}
+
+function refreshGrid() {
+  const th=totalH();
+  document.querySelectorAll('.day-col').forEach(col=>{
+    col.style.height=th+'px';
+    drawGrid(col);
+  });
+}
+
+/* ---------- イベント描画 ---------- */
+function renderEvts(ds, col) {
+  col.querySelectorAll('.cal-evt').forEach(e=>e.remove());
+  loadEvts().filter(e=>e.date===ds).forEach(ev=>col.appendChild(buildEvtEl(ev)));
+}
+
+function renderAllEvts() {
+  document.querySelectorAll('.day-col').forEach(col=>renderEvts(col.dataset.date, col));
+}
+
+function refreshEvtPos() {
+  const all = loadEvts();
+  document.querySelectorAll('.cal-evt').forEach(el=>{
+    const ev = all.find(e=>e.id===el.dataset.id);
+    if(!ev) return;
+    const top = timeToY(ev.startMin);
+    el.style.top    = top+'px';
+    el.style.height = Math.max(22, timeToY(ev.endMin)-top)+'px';
+  });
+}
+
+function buildEvtEl(ev) {
+  const c   = COLORS[ev.ci % COLORS.length];
+  const top = timeToY(ev.startMin);
+  const h   = Math.max(22, timeToY(ev.endMin)-top);
+
+  const el  = document.createElement('div');
+  el.className  = 'cal-evt';
+  el.dataset.id = ev.id;
+  el.style.cssText = `top:${top}px;height:${h}px;background:${c.bg};border-left-color:${c.bd};color:${c.tx}`;
+
+  const timeEl = document.createElement('div');
+  timeEl.className   = 'evt-time';
+  timeEl.textContent = `${fmtM(ev.startMin)} – ${fmtM(ev.endMin)}`;
+  el.appendChild(timeEl);
+
+  const titleEl = document.createElement('div');
+  titleEl.className        = 'evt-title';
+  titleEl.contentEditable  = 'true';
+  titleEl.setAttribute('data-ph','予定を入力…');
+  titleEl.spellcheck       = false;
+  titleEl.textContent      = ev.title||'';
+  titleEl.addEventListener('input', ()=>{
+    const arr=loadEvts(), idx=arr.findIndex(e=>e.id===ev.id);
+    if(idx>=0){ arr[idx].title=titleEl.innerText.trim(); saveEvts(arr); }
+  });
+  titleEl.addEventListener('keydown', e=>{ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();titleEl.blur();} });
+  titleEl.addEventListener('mousedown', e=>e.stopPropagation());
+  el.appendChild(titleEl);
+
+  const del = document.createElement('button');
+  del.className   = 'evt-del';
+  del.textContent = '×';
+  del.addEventListener('click', domE=>{
+    domE.stopPropagation();
+    saveEvts(loadEvts().filter(e=>e.id!==ev.id));
+    el.remove();
+  });
+  el.appendChild(del);
+
+  const rzH = document.createElement('div');
+  rzH.className = 'evt-resize';
+  rzH.addEventListener('mousedown', domE=>{ domE.preventDefault(); domE.stopPropagation(); initEvtResize(domE, ev, el, timeEl); });
+  el.appendChild(rzH);
+
+  return el;
+}
+
+function initEvtResize(domE, ev, el, timeEl) {
+  const colRect = el.closest('.day-col').getBoundingClientRect();
+  document.body.classList.add('dragging');
+
+  const onMove = e => {
+    const rel   = e.clientY - colRect.top;
+    const newEnd= Math.min(END_H*60, Math.max(ev.startMin+MIN_DUR, yToMin(rel)));
+    ev.endMin   = newEnd;
+    el.style.height = Math.max(22, timeToY(newEnd)-timeToY(ev.startMin))+'px';
+    timeEl.textContent = `${fmtM(ev.startMin)} – ${fmtM(ev.endMin)}`;
+  };
+  const onUp = () => {
+    const arr=loadEvts(), idx=arr.findIndex(e=>e.id===ev.id);
+    if(idx>=0){ arr[idx].endMin=ev.endMin; saveEvts(arr); }
+    document.body.classList.remove('dragging');
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  };
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+}
+
+/* ---------- ドラッグで予定作成 ---------- */
+function initDragCreate(layer, ds, col) {
+  layer.addEventListener('mousedown', domE => {
+    if(domE.button!==0) return;
+    domE.preventDefault();
+
+    const colRect  = col.getBoundingClientRect();
+    let startMin   = yToMin(domE.clientY - colRect.top);
+    let ghost      = null;
+
+    function showGhost(s,e){
+      if(!ghost){ ghost=document.createElement('div'); ghost.className='ghost-evt'; col.appendChild(ghost); }
+      const top=timeToY(s), ht=Math.max(4, timeToY(e)-top);
+      ghost.style.cssText=`top:${top}px;height:${ht}px`;
+      ghost.textContent=`${fmtM(s)} – ${fmtM(e)}`;
+    }
+
+    showGhost(startMin, startMin+SNAP);
+    document.body.classList.add('dragging');
+
+    const onMove = e => {
+      const cur=yToMin(e.clientY-colRect.top);
+      const s=Math.min(startMin,cur), end=Math.max(startMin+SNAP,cur);
+      showGhost(s,end);
+    };
+
+    const onUp = e => {
+      document.body.classList.remove('dragging');
+      if(ghost){ ghost.remove(); ghost=null; }
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+
+      const cur = yToMin(e.clientY-colRect.top);
+      const s   = Math.max(START_H*60, Math.min(startMin, cur));
+      const end = Math.min(END_H*60,   Math.max(startMin+SNAP, cur));
+      if(end-s < MIN_DUR) return;
+
+      const arr = loadEvts();
+      const ev  = { id:'e'+Date.now()+Math.random().toString(36).slice(2,6), date:ds, startMin:s, endMin:end, title:'', ci:arr.length%COLORS.length };
+      arr.push(ev); saveEvts(arr);
+
+      const el = buildEvtEl(ev);
+      col.appendChild(el);
+      el.querySelector('.evt-title').focus();
+    };
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+}
+
+/* ---------- メイン描画 ---------- */
+function render() {
+  const dates = weekDates(weekOffset);
+  document.getElementById('weekLabel').textContent =
+    `${dates[0].getFullYear()}年 ${fmtD(dates[0])} — ${fmtD(dates[6])}`;
+  renderHeader(dates);
+  renderTimeCol();
+  renderDays(dates);
+  renderAllEvts();
+}
+
+/* ---------- ナビ ---------- */
+document.getElementById('prevWeek').addEventListener('click',()=>{ weekOffset--; render(); });
+document.getElementById('nextWeek').addEventListener('click',()=>{ weekOffset++; render(); });
+document.getElementById('goToday').addEventListener('click',()=>{ weekOffset=0; render(); });
+document.getElementById('resetH').addEventListener('click',()=>{
+  if(confirm('行の高さをすべてリセットしますか？')){ resetAllH(); render(); }
+});
+
+render();
+</script>
+</body>
+</html>
